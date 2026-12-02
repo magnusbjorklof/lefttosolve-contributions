@@ -6,7 +6,7 @@ import Mathlib
 namespace OppermannWindows
 open Finset Filter
 
-def occupied (P : ℕ → Prop) (a b : ℕ) : Prop := ∃ p, a < p ∧ p < b ∧ P p
+def occupied (P : ℕ → Prop) (a b : ℕ) : Prop := ∃ p ∈ Ioo a b, P p
 def good (P : ℕ → Prop) (x : ℕ) : Prop :=
   occupied P (x*(x-1)) (x^2) ∧ occupied P (x^2) (x*(x+1))
 
@@ -15,7 +15,7 @@ noncomputable def bad (P : ℕ → Prop) (h : ℕ) : Finset ℕ := by
 
 noncomputable def emptyStarts (P : ℕ → Prop) (h : ℕ) : Finset ℕ := by
   classical
-  exact (Ico (2*h*(2*h-1)) ((4*h)^2)).filter (fun a => ¬ ∃ p, a < p ∧ p ≤ a+h ∧ P p)
+  exact (Ico (2*h*(2*h-1)) ((4*h)^2)).filter (fun a => ¬ ∃ p ∈ Ioc a (a+h), P p)
 
 private noncomputable def start (P : ℕ → Prop) (x : ℕ) : ℕ := by
   classical exact if occupied P (x*(x-1)) (x^2) then x^2 else x*(x-1)
@@ -59,17 +59,17 @@ theorem packing (P : ℕ → Prop) (h : ℕ) : (bad P h).card * h ≤ (emptyStar
       rw [pow_two]
       exact Nat.mul_le_mul (by omega) (by omega)
     change start P x+j ∈ emptyStarts P h
-    simp only [emptyStarts, mem_filter, mem_Ico]
-    refine ⟨⟨Hl.trans H.1, lt_of_lt_of_le H.2 Hu⟩, ?_⟩
+    simp only [emptyStarts, mem_filter, mem_Ico, mem_Ioc, and_assoc]
+    refine ⟨Hl.trans H.1, lt_of_lt_of_le H.2 Hu, ?_⟩
     rintro ⟨p,hp,hp',hP⟩
     have he := lower_add x (by omega)
     have he' : x*(x+1)=x^2+x := by ring
     unfold start at hp hp'
     by_cases h : occupied P (x*(x-1)) (x^2)
     · rw [if_pos h] at hp hp'
-      exact hbad ⟨h, p, by omega, by omega, hP⟩
+      exact hbad ⟨h, p, mem_Ioo.mpr ⟨by omega, by omega⟩, hP⟩
     · rw [if_neg h] at hp hp'
-      exact h ⟨p, by omega, by omega, hP⟩) (by
+      exact h ⟨p, mem_Ioo.mpr ⟨by omega, by omega⟩, hP⟩) (by
     rintro ⟨x,i⟩ hx ⟨y,j⟩ hy he
     have eq : x = y := by
       rcases lt_trichotomy x y with h | h | h
@@ -87,16 +87,6 @@ theorem OMA.solution : OMA.R_Oppermann_oppermann_conjecture_ferreira_large_x_R3.
   unfold OMA.R_Oppermann_oppermann_conjecture_ferreira_large_x_R3.H2
   intro h
   classical
-  have E : OppermannWindows.emptyStarts Nat.Prime h =
-      (Finset.Ico (2*h*(2*h-1)) ((4*h)^2)).filter
-        (fun a => ¬ ∃ p ∈ Finset.Ioc a (a+h), Nat.Prime p) := by
-    ext a
-    simp only [OppermannWindows.emptyStarts, Finset.mem_filter, Finset.mem_Ioc, and_assoc]
-  have B : OppermannWindows.bad Nat.Prime h = (Finset.Ico (2*h) (4*h)).filter
-      (fun x => ¬ ((∃ p ∈ Finset.Ioo (x*(x-1)) (x^2), Nat.Prime p) ∧
-                   (∃ p ∈ Finset.Ioo (x^2) (x*(x+1)), Nat.Prime p))) := by
-    ext x
-    unfold OppermannWindows.bad
-    rw [@Finset.mem_filter _ _ _ _ _, @Finset.mem_filter _ _ _ _ _]
-    simp only [OppermannWindows.good, OppermannWindows.occupied, Finset.mem_Ioo, and_assoc]
-  simpa only [B, E] using OppermannWindows.packing Nat.Prime h
+  convert OppermannWindows.packing Nat.Prime h using 1 <;>
+    simp only [OppermannWindows.emptyStarts, OppermannWindows.bad, OppermannWindows.good,
+      OppermannWindows.occupied] <;> congr
