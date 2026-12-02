@@ -319,6 +319,145 @@ theorem odd_values_unbounded (B : ℕ) : ∃ i : ℕ, 1 ≤ i ∧ Odd (a i) ∧ 
   obtain ⟨i,hi,_,ho,hb⟩ := odd_value_within B
   exact ⟨i,hi,ho,hb⟩
 
+/-- A candidate is eligible at stage t if it satisfies the bit condition, even if it
+has already occurred. -/
+def Eligible (k t : ℕ) : Prop :=
+  IsFibbinary (k * (terms t).getLastD 0 * (terms t).dropLast.getLastD 0)
+
+private theorem mem_later {m n x : ℕ} (hmn : m ≤ n) (hx : x ∈ terms m) : x ∈ terms n := by
+  induction n, hmn using Nat.le_induction with
+  | base => exact hx
+  | succ n _ ih => exact List.mem_append_left _ ih
+
+/-- If k is eligible at k different stages, it has appeared by the end of those stages. -/
+theorem occurs_of_eligible_stages {k N : ℕ} (hk : 0 < k) (s : Finset ℕ)
+    (ht : ∀ t ∈ s, t ≤ N ∧ Eligible k t) (hs : k ≤ s.card) : k ∈ terms (N+1) := by
+  classical
+  by_contra absent
+  let f := fun t => OMA.S_oeis_a266191.next (terms t)
+  have spent (t : ℕ) : f t ∈ terms (t+1) := by simp [terms,f]
+  have choice {t : ℕ} (h : t ∈ s) :
+      0 < f t ∧ f t ∉ terms t ∧ f t < k := by
+    obtain ⟨le,eligible⟩ := ht t h
+    let C := {m : ℕ | 0 < m ∧ m ∉ terms t ∧ Eligible m t}
+    have cand : k ∈ C := ⟨hk,fun hm => absent (mem_later (by omega) hm),eligible⟩
+    have mem : f t ∈ C := Nat.sInf_mem ⟨k,cand⟩
+    have upper : f t ≤ k := Nat.sInf_le cand
+    have diff : f t ≠ k := fun he => absent (he ▸ mem_later (Nat.succ_le_succ le) (spent t))
+    exact ⟨mem.1,mem.2.1,by omega⟩
+  have separate {u v : ℕ} (huv : u < v) (hv : v ∈ s) (eq : f u = f v) : False :=
+    (choice hv).2.1 (eq ▸ mem_later huv (spent u))
+  have card : s.card ≤ (Finset.Ico 1 k).card := Finset.card_le_card_of_injOn f
+    (fun t h => Finset.mem_Ico.mpr ⟨(choice h).1,(choice h).2.2⟩)
+    (by
+      intro u hu v hv eq
+      rcases lt_trichotomy u v with h | h | h
+      · exact (separate h hv eq).elim
+      · exact h
+      · exact (separate h hu eq.symm).elim)
+  rw [Nat.card_Ico] at card
+  omega
+
+theorem occurs_iff_prefix (k : ℕ) :
+    (∃ i : ℕ, 1 ≤ i ∧ a i = k) ↔ ∃ n : ℕ, k ∈ terms n := by
+  constructor
+  · rintro ⟨i,_,h⟩
+    have hi : i-1 < (terms (i-1)).length := by rw [length_terms]; omega
+    use i-1
+    apply List.mem_of_getElem (i:=i-1)
+    simpa only [a,List.getD_eq_getElem _ 0 hi] using h
+  · rintro ⟨n,hm⟩
+    obtain ⟨i,hi,he⟩ := List.mem_iff_getElem.mp hm
+    exact ⟨i+1,by omega,by rw [value_at hi,List.getD_eq_getElem _ 0 hi,he]⟩
+
+theorem eligible_double (k t : ℕ) : Eligible (2*k) t ↔ Eligible k t := by
+  unfold Eligible
+  simpa only [Nat.mul_assoc] using double_iff (k*((terms t).getLastD 0*(terms t).dropLast.getLastD 0))
+
+theorem eligible_pow_two (e k t : ℕ) : Eligible (2^e*k) t ↔ Eligible k t := by
+  induction e with
+  | zero => simp
+  | succ e ih => rw [pow_succ',Nat.mul_assoc,eligible_double,ih]
+
+theorem occurs_of_recurs {k : ℕ} (hk : 0 < k) (recurs : ∀ N : ℕ, ∃ t ≥ N, Eligible k t) :
+    ∃ i : ℕ, 1 ≤ i ∧ a i = k := by
+  classical
+  have grow (d : ℕ) : ∃ (s : Finset ℕ) (N : ℕ), d = s.card ∧ ∀ t ∈ s, t ≤ N ∧ Eligible k t := by
+    induction d with
+    | zero => exact ⟨∅,0,rfl,by simp⟩
+    | succ d ih =>
+      obtain ⟨s,N,hd,h⟩ := ih
+      obtain ⟨t,ht,he⟩ := recurs (N+1)
+      have fresh : t ∉ s := fun mem => (by have := (h t mem).1; omega)
+      refine ⟨insert t s,t,by rw [Finset.card_insert_of_notMem fresh,hd],?_⟩
+      intro u hu
+      rcases Finset.mem_insert.mp hu with eq|mem
+      · subst u
+        exact ⟨le_rfl,he⟩
+      · exact ⟨le_trans (h u mem).1 (by omega),(h u mem).2⟩
+  obtain ⟨s,N,card,ok⟩ := grow k
+  exact (occurs_iff_prefix k).2 ⟨N+1,occurs_of_eligible_stages hk s ok card.le⟩
+
+private theorem next_eligible {t x : ℕ} (hx : 0 < x) (eq : OMA.S_oeis_a266191.next (terms t) = x) :
+    Eligible x t := by
+  let C := {m : ℕ | 0 < m ∧ m ∉ terms t ∧ Eligible m t}
+  change sInf C = x at eq
+  have ne : C.Nonempty := by
+    by_contra h
+    rw [Set.not_nonempty_iff_eq_empty.mp h,Nat.sInf_empty] at eq
+    omega
+  have m := Nat.sInf_mem ne
+  rw [eq] at m
+  exact m.2.2
+
+/-- All dyadic multiples of k occur exactly when the two preceding values make k
+eligible arbitrarily late in the sequence. -/
+theorem dyadic_occurrences_iff {k : ℕ} (hk : 0 < k) :
+    (∀ e : ℕ, ∃ i : ℕ, 1 ≤ i ∧ a i = 2^e*k) ↔ (∀ N : ℕ, ∃ t ≥ N, Eligible k t) := by
+  constructor
+  · intro allP N
+    classical
+    by_contra no
+    push Not at no
+    let e := (terms N).sum
+    let x := 2^e*k
+    have pos : 0 < x := Nat.mul_pos (Nat.pow_pos (by decide)) hk
+    have bound : e < x := (show e < 2^e from Nat.lt_two_pow_self).trans_le (Nat.le_mul_of_pos_right _ hk)
+    have old : x ∉ terms N := fun h => bound.not_ge (List.le_sum_of_mem h)
+    have never (n : ℕ) (hn : N ≤ n) : x ∉ terms n := by
+      induction n, hn using Nat.le_induction with
+      | base => exact old
+      | succ n hn ih =>
+        rw [terms,List.mem_append]
+        rintro (mem|mem)
+        · exact ih mem
+        · have eq := (List.mem_singleton.mp mem).symm
+          exact no n hn ((eligible_pow_two e k n).1 (next_eligible pos eq))
+    obtain ⟨m,hm⟩ := (occurs_iff_prefix x).1 (allP e)
+    exact never (max N m) (le_max_left _ _) (mem_later (le_max_right _ _) hm)
+  · intro recurs e
+    apply occurs_of_recurs (Nat.mul_pos (Nat.pow_pos (by decide)) hk)
+    intro N
+    obtain ⟨t,ht,he⟩ := recurs N
+    exact ⟨t,ht,(eligible_pow_two e k t).2 he⟩
+
+/-- The permutation conjecture is equivalent to recurring bit eligibility for odd
+candidates. This condition refers only to the two preceding terms and binary digits. -/
+theorem permutation_iff_odd_recurrence :
+    (type_of% @OMA.S_oeis_a266191.main) ↔
+      ∀ k : ℕ, Odd k → ∀ N : ℕ, ∃ t ≥ N, Eligible k t := by
+  constructor
+  · intro P k odd
+    have hk : 0 < k := by obtain ⟨m,hm⟩ := odd; omega
+    exact (dyadic_occurrences_iff hk).1 (fun e => P.2 (2^e*k) (Nat.mul_pos (Nat.pow_pos (by decide)) hk))
+  · intro R
+    have allValues (v : ℕ) (hv : 0 < v) : ∃ i : ℕ, 1 ≤ i ∧ a i = v := by
+      obtain ⟨e,k,hk,eq⟩ := Nat.exists_eq_two_pow_mul_odd (Nat.ne_of_gt hv)
+      have pos : 0 < k := by obtain ⟨m,hm⟩ := hk; omega
+      rw [eq]
+      exact (dyadic_occurrences_iff pos).2 (R k hk) e
+    exact OMA.R_oeis_a266191_R1.main (fun v hv _ => allValues v hv) (fun v hv _ => allValues v hv)
+
 end FibbinaryDyadic
 #print axioms FibbinaryDyadic.odd_step_of_even_step
 
@@ -327,3 +466,7 @@ end FibbinaryDyadic
 #print axioms FibbinaryDyadic.odd_values_unbounded
 
 #print axioms FibbinaryDyadic.odd_value_within
+
+#print axioms FibbinaryDyadic.occurs_of_eligible_stages
+#print axioms FibbinaryDyadic.dyadic_occurrences_iff
+#print axioms FibbinaryDyadic.permutation_iff_odd_recurrence
